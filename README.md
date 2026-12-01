@@ -2,6 +2,8 @@
 
 SignBridge est un projet universitaire open source de reconnaissance en temps
 réel de mots en langue des signes à partir d'une webcam ou d'une vidéo.
+Le prototype combine un pipeline de vision par ordinateur, des modèles
+temporels et une plateforme web pour explorer les données et les expériences.
 
 ## Objectif
 
@@ -31,6 +33,9 @@ réel de mots en langue des signes à partir d'une webcam ou d'une vidéo.
 - **Scikit-learn** : validation croisée par signer et calcul des métriques.
 - **MLflow** : suivi des expériences et comparaison des modèles.
 - **DVC** : versionnement des vidéos, landmarks et modèles.
+- **React, Vite et FastAPI** : interface web et API.
+- **SQLite** : comptes, sessions et historique des événements.
+- **Docker Compose** : lancement reproductible de la plateforme web.
 
 ## Installation
 
@@ -79,9 +84,8 @@ pytest
   - Points extraits : 25 points du corps, 21 points de chaque main et un
     sous-ensemble du visage composé des lèvres et des sourcils.
   - Résultat : coordonnées `x`, `y`, `z` pour chaque point.
- (x : position horizontale du point, de gauche à droite.
-  y : position verticale du point, de haut en bas.
-  z : profondeur approximative du point par rapport à la caméra.)
+    (`x` : position horizontale ; `y` : position verticale ; `z` : profondeur
+    approximative par rapport à la caméra.)
   - Pourquoi : remplacer les pixels par des caractéristiques compactes des
     mouvements et faciliter une future utilisation en temps réel.
 
@@ -121,10 +125,11 @@ pytest
 
 - **10. Entraînement des modèles — réalisé**
   - Outil : PyTorch.
-  - Modèles testés : GRU(), GRU bidirectionnel, Transformer et CNN-LSTM.
-  (GRU : apprend l’évolution temporelle des mouvements.
-  Transformer : analyse les relations entre les frames avec l’attention.
-  CNN-LSTM : extrait des caractéristiques puis apprend leur évolution dans le temps.)
+  - Modèles testés : GRU, GRU bidirectionnel, Transformer et CNN-LSTM.
+  - GRU : apprend l’évolution temporelle des mouvements.
+  - Transformer : analyse les relations entre les frames avec l’attention.
+  - CNN-LSTM : extrait des caractéristiques puis apprend leur évolution dans
+    le temps.
   - Entrée : séquences de landmarks de 32 frames.
   - Sortie : une classe parmi les 100 signes.
   - Pourquoi : comparer plusieurs architectures capables d'apprendre
@@ -191,10 +196,28 @@ pytest
   - Frontend : React, Vite, Recharts, Lucide.
   - Backend : FastAPI.
   - Pages : vue d'ensemble, exploration du dataset, comparaison des expériences
-    et état de la démo live.
-  - API : `/api/health`, `/api/overview`, `/api/dataset` et `/api/experiments`.
+    et démonstration live.
+  - API : santé, vue d'ensemble, dataset, expériences, authentification et
+    historique.
   - Pourquoi : présenter les données et les résultats du projet dans une
     interface interactive lisible.
+
+- **19. Comptes et historique — réalisés**
+  - Inscription et connexion par e-mail ; mots de passe dérivés avec PBKDF2 et
+    sessions via cookie `HttpOnly`.
+  - Les événements de création de compte, connexion, déconnexion et signes
+    reconnus sont persistés en SQLite.
+  - Chaque utilisateur consulte son historique ; un administrateur configuré
+    peut consulter celui de tous les utilisateurs.
+  - La démo CLI transmet les signes reconnus avec `--record-history`.
+
+- **20. Conteneurisation — réalisée**
+  - Docker multi-stage pour compiler le frontend et servir l'application avec
+    FastAPI.
+  - Docker Compose monte données, rapports et modèles en lecture seule et
+    conserve la base d'historique dans un volume nommé.
+  - La webcam reste exécutée sur l'hôte Windows et communique avec l'API
+    exposée par le conteneur.
 
 ## Résultats actuels
 
@@ -218,16 +241,21 @@ Résultats détaillés :
 
 ## Vérification et MLflow
 
-Interface React + FastAPI :
+Dans deux terminaux distincts depuis la racine du dépôt, démarrez l'API puis
+l'interface React :
 
 ```powershell
 python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
-
-cd app/frontend
-npm install
-npm run dev
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+```powershell
+cd app/frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
+
+Ouvrez <http://127.0.0.1:5173>. Vite relaie les routes `/api` vers FastAPI.
 
 Pages disponibles :
 
@@ -251,25 +279,23 @@ démarrage, récupérez les données DVC si elles ne sont pas déjà présentes 
 dvc pull
 ```
 
-Le compte administrateur est facultatif. Pour le créer au premier lancement,
-définissez ses identifiants dans PowerShell puis démarrez Compose :
+L'initialisation du compte administrateur est facultative ; les variables
+acceptées sont indiquées dans la section comptes ci-dessous. Démarrez ensuite
+Compose :
 
 ```powershell
-$env:SIGNBRIDGE_ADMIN_EMAIL = "admin@example.com"
-$env:SIGNBRIDGE_ADMIN_PASSWORD = "choose-a-private-password-of-12-chars-or-more"
 docker compose up --build -d
 ```
 
-Sans compte administrateur, laissez ces variables non définies et lancez
-directement `docker compose up --build -d`. Ouvrez ensuite
-<http://localhost:8000>. Consultez l'état avec `docker compose ps`, les logs
-avec `docker compose logs -f signbridge`, et arrêtez les conteneurs avec
+Ouvrez <http://localhost:8000>. Consultez l'état avec `docker compose ps`, les
+logs avec `docker compose logs -f signbridge`, et arrêtez les conteneurs avec
 `docker compose down` (le volume de l'historique reste conservé).
 
-La démo webcam reste à lancer sur l'hôte Windows, car Docker Desktop ne reçoit
-pas automatiquement l'accès à la webcam. Elle peut envoyer les signes reconnus
-vers l'API Docker avec `python -m src.live_demo --record-history
---api-url http://127.0.0.1:8000`.
+La démo webcam reste à lancer sur l'hôte Windows : Docker Desktop ne reçoit pas
+automatiquement l'accès à la webcam. Elle peut envoyer les signes reconnus vers
+l'API Docker avec `--record-history` et `--api-url http://127.0.0.1:8000`.
+
+### Comptes et historique
 
 En exécution locale, les comptes et événements sont conservés dans
 `data/signbridge.sqlite3` ; sous Docker, ils persistent dans le volume
@@ -280,21 +306,23 @@ démarrage, configurez ses identifiants avant de lancer l'API :
 
 ```powershell
 $env:SIGNBRIDGE_ADMIN_EMAIL = "admin@example.com"
-$env:SIGNBRIDGE_ADMIN_PASSWORD = "change-this-to-a-private-password"
-uvicorn app.main:app --reload
+$env:SIGNBRIDGE_ADMIN_PASSWORD = "choose-a-private-password-of-12-chars-or-more"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Le mot de passe administrateur doit contenir au moins 12 caractères. Ces
 variables ne sont pas nécessaires pour les comptes normaux. En production,
 servez le site en HTTPS et définissez `SIGNBRIDGE_COOKIE_SECURE=true`.
+Pour Docker Compose, définissez les mêmes variables avant de lancer
+`docker compose up --build -d`.
 
-Pour enregistrer les signes reconnus et les événements de connexion dans
-l'historique du compte, lancez la démo live depuis le terminal avec
-`--record-history`. Elle demande les identifiants du compte sans afficher le
-mot de passe :
+Pour enregistrer les signes reconnus dans l'historique, lancez la démo live
+depuis l'hôte avec `--record-history`. Elle demande les identifiants du compte
+sans afficher le mot de passe :
 
 ```powershell
-python -m src.live_demo --checkpoint models\transformer_final\final.pt --record-history
+python -m src.live_demo --checkpoint models\transformer_final\final.pt `
+  --record-history --api-url http://127.0.0.1:8000
 ```
 
 Test avec une vidéo :
@@ -326,7 +354,7 @@ data/{raw,landmarks,processed}/  Données gérées par DVC
 src/                             Scripts Python
 notebooks/                       Exploration et essais
 configs/                         Configuration YAML
-app/                             API et interface prévues
+app/                             API FastAPI et interface React
 models/                          Modèles gérés par DVC
 reports/                         Résultats et graphiques
 tests/                           Tests automatisés
@@ -340,14 +368,14 @@ docs/                            Documentation et problèmes
   - transmettre les frames ou les landmarks avec WebSocket ;
   - afficher la transcription dans le navigateur ;
   - ajouter le choix du checkpoint final ;
-  - conserver l'historique des prédictions ;
-  - surveiller le drift des données ;
-  - finaliser le packaging Docker.
+  - surveiller le drift des données.
 
 ## Limites
 
 - Le système reconnaît des mots isolés et ne réalise pas encore une traduction
   continue.
+- Le classifieur est fermé : tout geste fournit une classe parmi les 100 signes,
+  même si le mouvement ne correspond à aucun signe appris.
 - Le système est un assistant et ne remplace pas un interprète qualifié.
 - Les données WLASL sont utilisées dans un cadre académique et informatique ;
   elles ne doivent pas être utilisées commercialement sans vérifier leur licence.
