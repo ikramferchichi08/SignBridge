@@ -13,6 +13,8 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
+  Trash2,
   Video,
 } from "lucide-react";
 import {
@@ -512,47 +514,148 @@ function Experiments() {
 
 function LiveDemo() {
   const [data, setData] = useState(null);
-  useEffect(() => { getJson("/api/overview").then(setData); }, []);
+  const [streaming, setStreaming] = useState(false);
+  const [streamKey, setStreamKey] = useState(0);
+  const [liveState, setLiveState] = useState({
+    current_sign: "",
+    confidence: 0,
+    transcript: [],
+  });
+
+  useEffect(() => {
+    getJson("/api/overview").then(setData).catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    if (!streaming) return;
+    const timer = setInterval(() => {
+      getJson("/api/live-demo/state")
+        .then((st) =>
+          setLiveState({
+            current_sign: st.current_sign || "",
+            confidence: st.confidence || 0,
+            transcript: Array.isArray(st.transcript) ? st.transcript : [],
+          })
+        )
+        .catch(() => {});
+    }, 500);
+    return () => clearInterval(timer);
+  }, [streaming]);
+
+  useEffect(() => {
+    return () => {
+      postJson("/api/live-demo/stop").catch(() => {});
+    };
+  }, []);
+
   if (!data) return <Loading />;
 
   const ready = data.final_checkpoints.length > 0;
+
+  function handleStartStream() {
+    setStreamKey((prev) => prev + 1);
+    setStreaming(true);
+  }
+
+  async function handleStopStream() {
+    setStreaming(false);
+    await postJson("/api/live-demo/stop").catch(() => {});
+  }
+
+  async function handleClearTranscript() {
+    await postJson("/api/live-demo/clear-transcript").catch(() => {});
+    setLiveState({ current_sign: "", confidence: 0, transcript: [] });
+  }
+
   return (
     <>
       <PageHeader eyebrow="Inférence" title="Démo live" description="Webcam, vidéo et transcription de signes isolés." />
 
       <article className={ready ? "live-card ready" : "live-card"}>
-        <div className="live-preview">
-          <div className="camera-frame">
-            <div className="camera-grid" />
-            <Video size={38} />
-            <span>{ready ? "Flux prêt" : "Checkpoint final requis"}</span>
+        <div className="live-preview" style={{ flex: 1.5, minWidth: 0 }}>
+          <div
+            className="camera-frame"
+            style={{
+              overflow: "hidden",
+              position: "relative",
+              minHeight: "420px",
+              width: "100%",
+              background: "#0b192c",
+            }}
+          >
+            {streaming ? (
+              <img
+                src={`/api/live-demo/video_feed?t=${streamKey}`}
+                alt="Flux webcam SignBridge"
+                style={{
+                  width: "100%",
+                  height: "420px",
+                  objectFit: "contain",
+                  display: "block",
+                  background: "#0b192c",
+                }}
+              />
+            ) : (
+              <>
+                <div className="camera-grid" />
+                <Video size={38} />
+                <span>{ready ? "Flux prêt" : "Checkpoint final requis"}</span>
+              </>
+            )}
           </div>
         </div>
-        <div className="live-controls">
-          <span className={ready ? "status-pill ready" : "status-pill"}>{ready ? "Prêt" : "Non entraîné"}</span>
+        <div className="live-controls" style={{ flex: 1, minWidth: "260px" }}>
+          <span className={ready ? "status-pill ready" : "status-pill"}>{streaming ? "En direct" : ready ? "Prêt" : "Non entraîné"}</span>
           <h2>{ready ? "Modèle final disponible" : "Application live en attente"}</h2>
           <p>
             {ready
-              ? "Lancez la reconnaissance depuis le terminal. Avec l'option d'historique, les signes détectés seront enregistrés sur votre compte."
+              ? "Placez vos mains dans le champ de la caméra pour détecter les signes. Les mots validés s'affichent dans la transcription et l'historique."
               : "Aucun fichier final.pt n'est présent. Entraînez le modèle Transformer hand-local avant l'inférence."}
           </p>
-          <button className="primary-button" disabled={!ready}>
-            <Play size={17} /> Ouvrir la webcam
-          </button>
+          {!streaming ? (
+            <button className="primary-button" disabled={!ready} onClick={handleStartStream}>
+              <Play size={17} /> Ouvrir la webcam
+            </button>
+          ) : (
+            <button className="primary-button" onClick={handleStopStream}>
+              <Square size={17} /> Arrêter la webcam
+            </button>
+          )}
         </div>
       </article>
 
-      <section className="two-column">
-        <article className="panel">
-          <div className="panel-heading"><div><span className="panel-kicker">Lancer</span><h2>Entraînement final</h2></div></div>
-          <pre>python -m src.train_gru --final --model transformer --hand-local --run-name transformer_final</pre>
-        </article>
-        <article className="panel">
-          <div className="panel-heading"><div><span className="panel-kicker">Tester</span><h2>Détection live</h2></div></div>
-          <pre>python -m src.live_demo --checkpoint models/transformer_final/final.pt --record-history</pre>
-          <p className="panel-caption">Le terminal vous demandera votre adresse e-mail et votre mot de passe avant d'enregistrer les signes reconnus.</p>
-        </article>
-      </section>
+      <article className="panel" style={{ marginTop: "1.25rem" }}>
+        <div className="panel-heading" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <span className="panel-kicker">Transcription en direct</span>
+            <h2>
+              {liveState.current_sign
+                ? `Détection en cours : ${liveState.current_sign} (${Math.round(liveState.confidence * 100)}%)`
+                : streaming
+                  ? "En attente d'un geste des mains..."
+                  : "Démarrez la webcam pour lancer la transcription"}
+            </h2>
+          </div>
+          {liveState.transcript.length > 0 && (
+            <button type="button" className="icon-button" onClick={handleClearTranscript} title="Effacer la transcription">
+              <Trash2 size={16} />
+            </button>
+          )}
+        </div>
+        <div
+          style={{
+            minHeight: "64px",
+            padding: "0.9rem 1rem",
+            borderRadius: "10px",
+            background: "#f4f7f9",
+            fontSize: "1.15rem",
+            fontWeight: 600,
+            color: "#0f2942",
+          }}
+        >
+          {liveState.transcript.length > 0 ? liveState.transcript.join(" ") : "Aucun signe validé pour le moment."}
+        </div>
+      </article>
     </>
   );
 }

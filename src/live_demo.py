@@ -36,6 +36,7 @@ import argparse
 import getpass
 import http.cookiejar
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -185,6 +186,10 @@ def main() -> int:
                     help="sign in and save accepted predictions to account history")
     ap.add_argument("--api-url", default="http://127.0.0.1:8000",
                     help="SignBridge API base URL used with --record-history")
+    ap.add_argument("--email", default=os.environ.get("SIGNBRIDGE_EMAIL", ""),
+                    help="account email used with --record-history (avoids interactive prompt)")
+    ap.add_argument("--password", default=os.environ.get("SIGNBRIDGE_PASSWORD", ""),
+                    help="account password used with --record-history (avoids interactive prompt)")
     args = ap.parse_args()
 
     import mediapipe as mp  # imported here so that the unit tests do not need it
@@ -200,8 +205,8 @@ def main() -> int:
         raise SystemExit("cannot open the video source")
     history = None
     if args.record_history:
-        email = input("Account email: ").strip()
-        password = getpass.getpass("Account password: ")
+        email = args.email.strip() or input("Account email: ").strip()
+        password = args.password or getpass.getpass("Account password: ")
         try:
             history = HistoryReporter(args.api_url, email, password)
         except RuntimeError as error:
